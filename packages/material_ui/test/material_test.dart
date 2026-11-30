@@ -127,6 +127,7 @@ void main() {
       surfaceTintColor: Color(0xff0000ff),
       textStyle: TextStyle(color: Color(0xff00ff00)),
       borderRadius: BorderRadiusDirectional.all(Radius.circular(10)),
+      animateShape: false,
     ).debugFillProperties(builder);
 
     final List<String> description = builder.properties
@@ -142,6 +143,7 @@ void main() {
       'textStyle.inherit: true',
       'textStyle.color: ${const Color(0xff00ff00)}',
       'borderRadius: BorderRadiusDirectional.circular(10.0)',
+      'animateShape: false',
     ]);
   });
 
@@ -1268,6 +1270,250 @@ void main() {
       ),
     );
     expect(tester.getSize(find.byType(Material)), Size.zero);
+  });
+
+  group('animateShape', () {
+    ShapeBorder currentShape(WidgetTester tester) {
+      return (getModel(tester).clipper! as ShapeBorderClipper).shape;
+    }
+
+    testWidgets('animates shape changes by default', (WidgetTester tester) async {
+      const ShapeBorder initialShape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(20.0)),
+      );
+      const ShapeBorder targetShape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(4.0)),
+      );
+
+      Widget buildFrame(ShapeBorder shape) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 100.0,
+              child: Material(color: const Color(0xFF0000FF), shape: shape),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildFrame(initialShape));
+      expect(currentShape(tester), initialShape);
+
+      await tester.pumpWidget(buildFrame(targetShape));
+      expect(currentShape(tester), initialShape);
+      expect(tester.hasRunningAnimations, isTrue);
+
+      await tester.pump(kThemeChangeDuration ~/ 2);
+      final midShape = currentShape(tester) as RoundedRectangleBorder;
+      final double midRadius = midShape.borderRadius.resolve(TextDirection.ltr).topLeft.x;
+      expect(midRadius, greaterThan(4.0));
+      expect(midRadius, lessThan(20.0));
+
+      await tester.pump(kThemeChangeDuration);
+      expect(currentShape(tester), targetShape);
+    });
+
+    testWidgets('applies shape changes immediately when animateShape is false', (
+      WidgetTester tester,
+    ) async {
+      const ShapeBorder initialShape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(20.0)),
+      );
+      const ShapeBorder targetShape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(4.0)),
+      );
+
+      Widget buildFrame(ShapeBorder shape) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 100.0,
+              child: Material(color: const Color(0xFF0000FF), shape: shape, animateShape: false),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildFrame(initialShape));
+      expect(currentShape(tester), initialShape);
+
+      await tester.pumpWidget(buildFrame(targetShape));
+      expect(currentShape(tester), targetShape);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('applies borderRadius changes immediately when animateShape is false', (
+      WidgetTester tester,
+    ) async {
+      const initialRadius = BorderRadius.all(Radius.circular(20.0));
+      const targetRadius = BorderRadius.all(Radius.circular(4.0));
+
+      Widget buildFrame(BorderRadius borderRadius) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 100.0,
+              child: Material(
+                color: const Color(0xFF0000FF),
+                borderRadius: borderRadius,
+                animateShape: false,
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildFrame(initialRadius));
+      expect(currentShape(tester), const RoundedRectangleBorder(borderRadius: initialRadius));
+
+      await tester.pumpWidget(buildFrame(targetRadius));
+      expect(currentShape(tester), const RoundedRectangleBorder(borderRadius: targetRadius));
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('changing shape every frame does not stall elevation, shadowColor, or textStyle', (
+      WidgetTester tester,
+    ) async {
+      Widget buildFrame({
+        required double radius,
+        required double elevation,
+        required Color shadowColor,
+        required double fontSize,
+      }) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 100.0,
+              child: Material(
+                color: const Color(0xFF0000FF),
+                elevation: elevation,
+                shadowColor: shadowColor,
+                textStyle: TextStyle(fontSize: fontSize),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(radius)),
+                ),
+                animateShape: false,
+                child: const Text('A'),
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(
+        buildFrame(
+          radius: 20.0,
+          elevation: 0.0,
+          shadowColor: const Color(0xFF00FF00),
+          fontSize: 12.0,
+        ),
+      );
+      expect(getModel(tester).elevation, 0.0);
+
+      // Start animating elevation, shadowColor, and textStyle.
+      await tester.pumpWidget(
+        buildFrame(
+          radius: 18.0,
+          elevation: 8.0,
+          shadowColor: const Color(0xFFFF0000),
+          fontSize: 24.0,
+        ),
+      );
+      expect(
+        currentShape(tester),
+        const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(18.0))),
+      );
+      expect(getModel(tester).elevation, 0.0);
+
+      // Update shape every 20ms over kThemeChangeDuration (200ms). If shape
+      // changes restarted _MaterialInterior's controller, elevation and
+      // shadowColor would never complete at 200ms.
+      var previousElevation = 0.0;
+      for (var step = 1; step <= 10; step++) {
+        final double radius = 18.0 - step;
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.pumpWidget(
+          buildFrame(
+            radius: radius,
+            elevation: 8.0,
+            shadowColor: const Color(0xFFFF0000),
+            fontSize: 24.0,
+          ),
+        );
+        expect(
+          currentShape(tester),
+          RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(radius))),
+        );
+        final double currentElevation = getModel(tester).elevation;
+        expect(currentElevation, greaterThanOrEqualTo(previousElevation));
+        if (step == 5) {
+          // Halfway through kThemeChangeDuration: still animating.
+          expect(currentElevation, greaterThan(0.0));
+          expect(currentElevation, lessThan(8.0));
+        }
+        previousElevation = currentElevation;
+      }
+
+      expect(getModel(tester).elevation, 8.0);
+      expect(getModel(tester).shadowColor, const Color(0xFFFF0000));
+      final DefaultTextStyle textStyle = tester.widget(
+        find.ancestor(of: find.text('A'), matching: find.byType(DefaultTextStyle)).first,
+      );
+      expect(textStyle.style.fontSize, 24.0);
+    });
+
+    testWidgets('toggling animateShape snaps mid-flight and resumes animating', (
+      WidgetTester tester,
+    ) async {
+      const ShapeBorder shapeA = RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(20.0)),
+      );
+      const ShapeBorder shapeB = RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(4.0)),
+      );
+
+      Widget buildFrame(ShapeBorder shape, {required bool animateShape}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 100.0,
+              child: Material(
+                color: const Color(0xFF0000FF),
+                shape: shape,
+                animateShape: animateShape,
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildFrame(shapeA, animateShape: true));
+      await tester.pumpWidget(buildFrame(shapeB, animateShape: true));
+      await tester.pump(kThemeChangeDuration ~/ 2);
+      expect(currentShape(tester), isNot(shapeA));
+      expect(currentShape(tester), isNot(shapeB));
+
+      // Disabling animateShape mid-flight snaps to the target shape.
+      await tester.pumpWidget(buildFrame(shapeB, animateShape: false));
+      expect(currentShape(tester), shapeB);
+
+      // Re-enabling animateShape resumes animating subsequent shape changes.
+      await tester.pumpWidget(buildFrame(shapeB, animateShape: true));
+      await tester.pumpWidget(buildFrame(shapeA, animateShape: true));
+      expect(currentShape(tester), shapeB);
+
+      await tester.pump(kThemeChangeDuration ~/ 2);
+      expect(currentShape(tester), isNot(shapeA));
+      expect(currentShape(tester), isNot(shapeB));
+
+      await tester.pump(kThemeChangeDuration);
+      expect(currentShape(tester), shapeA);
+    });
   });
 }
 

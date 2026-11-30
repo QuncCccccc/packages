@@ -246,6 +246,18 @@ void main() {
       );
     });
 
+    test('spring maps known Material spring tokens and falls back for custom values', () {
+      final template = IconButtonTemplateM3E(testPath());
+      expect(template.spring(0.9, 1400.0), 'Springs.standardFastSpatial');
+      expect(template.spring(0.9, 700.0), 'Springs.standardDefaultSpatial');
+      expect(template.spring(1.0, 1600.0), 'Springs.standardDefaultEffects');
+      expect(template.spring(0.6, 800.0), 'Springs.expressiveFastSpatial');
+      expect(
+        template.spring(0.5, 100.0),
+        'const SpringDescription(mass: 1.0, stiffness: 100.0, damping: 10.0)',
+      );
+    });
+
     test('ActionChipTemplateM3 emits M3 ActionChip defaults from tokens', () {
       final String contents = _generateContents(const ActionChipTemplateM3());
       expect(contents, contains('class _ActionChipDefaultsM3 extends ChipThemeData'));
@@ -818,6 +830,22 @@ void main() {
         final String contents = _generateContents(icon_button.IconButtonTemplateM3E(name));
         expect(contents, contains('.withValues(alpha:'));
         expect(contents, isNot(contains('.withOpacity(')));
+      }
+    });
+
+    test('IconButtonTemplateM3E emits shapeSpring from tokens', () {
+      for (final name in <String>[
+        'Icon Button',
+        'Filled Icon Button',
+        'Filled Tonal Icon Button',
+        'Outlined Icon Button',
+      ]) {
+        final String contents = _generateContents(icon_button.IconButtonTemplateM3E(name));
+        expect(contents, contains('implements ButtonShapeSpringStyle'));
+        expect(
+          contents,
+          contains('SpringDescription get shapeSpring => Springs.standardFastSpatial;'),
+        );
       }
     });
 

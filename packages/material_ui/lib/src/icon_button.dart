@@ -27,6 +27,7 @@ import 'icons.dart';
 import 'ink_well.dart';
 import 'material.dart';
 import 'material_state.dart';
+import 'motion.dart';
 import 'theme.dart';
 import 'theme_data.dart';
 import 'tooltip.dart';
@@ -1126,7 +1127,8 @@ class _IconButtonM3 extends ButtonStyleButton {
   /// * `mouseCursor` - WidgetStateMouseCursor.adaptiveClickable
   /// * `visualDensity` - VisualDensity.standard
   /// * `tapTargetSize` - MaterialTapTargetSize.padded
-  /// * `animationDuration` - kThemeChangeDuration
+  /// * `animationDuration` - kThemeChangeDuration (`shape` changes animate with
+  ///   [Springs.standardFastSpatial] unless `animationDuration` is specified)
   /// * `enableFeedback` - true
   /// * `alignment` - Alignment.center
   /// * `splashFactory` - Theme.splashFactory

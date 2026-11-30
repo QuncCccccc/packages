@@ -10,8 +10,10 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:ui' as ui show lerpDouble;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -64,6 +66,16 @@ enum IconAlignment {
 
   /// The icon is placed at the end of the button.
   end,
+}
+
+/// Package-internal interface for a default [ButtonStyle] that provides a
+/// spring description for [ButtonStyle.shape] changes.
+@internal
+abstract interface class ButtonShapeSpringStyle {
+  /// The spring used to animate [ButtonStyle.shape] changes when neither the
+  /// widget's style nor the theme's style specifies
+  /// [ButtonStyle.animationDuration].
+  SpringDescription get shapeSpring;
 }
 
 /// The base [StatefulWidget] class for buttons whose style is defined by a [ButtonStyle] object.
@@ -560,7 +572,7 @@ class _ButtonStyleState extends State<ButtonStyleButton> with TickerProviderStat
     elevation = resolvedElevation;
     backgroundColor = resolvedBackgroundColor;
 
-    Widget result = Padding(
+    Widget content = Padding(
       padding: padding,
       child: Align(
         alignment: resolvedAlignment!,
@@ -572,36 +584,82 @@ class _ButtonStyleState extends State<ButtonStyleButton> with TickerProviderStat
       ),
     );
     if (resolvedBackgroundBuilder != null) {
-      result = resolvedBackgroundBuilder(context, statesController.value, result);
+      content = resolvedBackgroundBuilder(context, statesController.value, content);
     }
 
-    result = AnimatedTheme(
-      duration: resolvedAnimationDuration,
-      data: theme.copyWith(
-        iconTheme: iconTheme.merge(IconThemeData(color: resolvedIconColor, size: resolvedIconSize)),
-      ),
-      child: InkWell(
-        onTap: widget.onPressed,
-        onLongPress: widget.onLongPress,
-        onHover: widget.onHover,
-        mouseCursor: mouseCursor,
-        enableFeedback: resolvedEnableFeedback,
-        focusNode: widget.focusNode,
-        canRequestFocus: widget.enabled,
-        onFocusChange: widget.onFocusChange,
-        autofocus: widget.autofocus,
-        splashFactory: resolvedSplashFactory,
-        overlayColor: overlayColor,
-        highlightColor: Colors.transparent,
-        customBorder: resolvedShape!.copyWith(side: resolvedSide),
-        statesController: statesController,
-        child: result,
-      ),
-    );
+    final OutlinedBorder effectiveShape = resolvedShape!.copyWith(side: resolvedSide);
 
-    if (widget.tooltip != null) {
-      result = Tooltip(message: widget.tooltip, child: result);
+    // Widget or theme animationDuration takes precedence over a default shape
+    // spring.
+    final bool durationSpecified =
+        widgetStyle?.animationDuration != null || themeStyle?.animationDuration != null;
+    final SpringDescription? shapeSpring =
+        !durationSpecified && defaultStyle is ButtonShapeSpringStyle
+        ? (defaultStyle as ButtonShapeSpringStyle).shapeSpring
+        : null;
+
+    Widget buildMaterial(
+      OutlinedBorder shape, {
+      required bool animateShape,
+      required Widget child,
+    }) {
+      Widget inkChild = AnimatedTheme(
+        duration: resolvedAnimationDuration,
+        data: theme.copyWith(
+          iconTheme: iconTheme.merge(
+            IconThemeData(color: resolvedIconColor, size: resolvedIconSize),
+          ),
+        ),
+        child: InkWell(
+          onTap: widget.onPressed,
+          onLongPress: widget.onLongPress,
+          onHover: widget.onHover,
+          mouseCursor: mouseCursor,
+          enableFeedback: resolvedEnableFeedback,
+          focusNode: widget.focusNode,
+          canRequestFocus: widget.enabled,
+          onFocusChange: widget.onFocusChange,
+          autofocus: widget.autofocus,
+          splashFactory: resolvedSplashFactory,
+          overlayColor: overlayColor,
+          highlightColor: Colors.transparent,
+          customBorder: shape,
+          statesController: statesController,
+          child: child,
+        ),
+      );
+
+      if (widget.tooltip != null) {
+        inkChild = Tooltip(message: widget.tooltip, child: inkChild);
+      }
+
+      return Material(
+        elevation: resolvedElevation!,
+        textStyle: resolvedTextStyle?.copyWith(color: resolvedForegroundColor),
+        shape: shape,
+        color: resolvedBackgroundColor,
+        shadowColor: resolvedShadowColor,
+        surfaceTintColor: resolvedSurfaceTintColor,
+        type: resolvedBackgroundColor == null ? MaterialType.transparency : MaterialType.button,
+        animationDuration: resolvedAnimationDuration,
+        animateShape: animateShape,
+        clipBehavior: effectiveClipBehavior,
+        borderOnForeground: false,
+        child: inkChild,
+      );
     }
+
+    final Widget material = shapeSpring != null
+        ? _SpringShapeBuilder(
+            shape: effectiveShape,
+            spring: shapeSpring,
+            disableAnimations: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+            child: content,
+            builder: (BuildContext context, OutlinedBorder shape, Widget child) {
+              return buildMaterial(shape, animateShape: false, child: child);
+            },
+          )
+        : buildMaterial(effectiveShape, animateShape: true, child: content);
 
     final Size minSize;
     switch (resolvedTapTargetSize!) {
@@ -623,22 +681,7 @@ class _ButtonStyleState extends State<ButtonStyleButton> with TickerProviderStat
       selected: widget.isSelected,
       child: _InputPadding(
         minSize: minSize,
-        child: ConstrainedBox(
-          constraints: effectiveConstraints,
-          child: Material(
-            elevation: resolvedElevation!,
-            textStyle: resolvedTextStyle?.copyWith(color: resolvedForegroundColor),
-            shape: resolvedShape.copyWith(side: resolvedSide),
-            color: resolvedBackgroundColor,
-            shadowColor: resolvedShadowColor,
-            surfaceTintColor: resolvedSurfaceTintColor,
-            type: resolvedBackgroundColor == null ? MaterialType.transparency : MaterialType.button,
-            animationDuration: resolvedAnimationDuration,
-            clipBehavior: effectiveClipBehavior,
-            borderOnForeground: false,
-            child: result,
-          ),
-        ),
+        child: ConstrainedBox(constraints: effectiveConstraints, child: material),
       ),
     );
   }
@@ -776,4 +819,222 @@ class _RenderInputPadding extends RenderShiftedBox {
       },
     );
   }
+}
+
+class _SpringShapeBuilder extends StatefulWidget {
+  const _SpringShapeBuilder({
+    required this.shape,
+    required this.spring,
+    required this.disableAnimations,
+    required this.builder,
+    required this.child,
+  });
+
+  final OutlinedBorder shape;
+  final SpringDescription spring;
+  final bool disableAnimations;
+  final Widget Function(BuildContext context, OutlinedBorder shape, Widget child) builder;
+  final Widget child;
+
+  @override
+  State<_SpringShapeBuilder> createState() => _SpringShapeBuilderState();
+}
+
+class _SpringShapeBuilderState extends State<_SpringShapeBuilder>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _progress = AnimationController.unbounded(vsync: this, value: 1.0);
+  late OutlinedBorder _start = widget.shape;
+  late OutlinedBorder _target = widget.shape;
+
+  @override
+  void didUpdateWidget(_SpringShapeBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final OutlinedBorder target = widget.shape;
+    if (widget.disableAnimations) {
+      if (_progress.isAnimating || target != _target) {
+        _start = _target = target;
+        _progress.value = 1.0;
+      }
+      return;
+    }
+    if (target == _target) {
+      if (widget.spring != oldWidget.spring && _progress.isAnimating) {
+        _run(_progress.velocity);
+      }
+      return;
+    }
+    final double velocity = _progress.velocity;
+    if (target == _start) {
+      // The target returned to the start shape (for example, a quick tap):
+      // swap endpoints and preserve velocity.
+      _start = _target;
+      _target = target;
+      _progress.value = 1.0 - _progress.value;
+      _run(-velocity);
+    } else {
+      // A new target (for example, releasing a toggle button into its selected
+      // shape): morph from the shape currently on screen.
+      _start = _current;
+      _target = target;
+      _progress.value = 0.0;
+      _run(0.0);
+    }
+  }
+
+  void _run(double velocity) {
+    _progress.animateWith(
+      SpringSimulation(widget.spring, _progress.value, 1.0, velocity, snapToEnd: true),
+    );
+  }
+
+  OutlinedBorder get _current {
+    if (!_progress.isAnimating && _progress.value == 1.0) {
+      return _target;
+    }
+    if (_progress.value == 0.0) {
+      return _start;
+    }
+    return _CornerMorphBorder.lerpShapes(_start, _target, _progress.value);
+  }
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _progress,
+      child: widget.child,
+      builder: (BuildContext context, Widget? child) {
+        return widget.builder(context, _current, child!);
+      },
+    );
+  }
+}
+
+// Interpolates between StadiumBorder and RoundedRectangleBorder by blending
+// their corner radii in a flat representation.
+//
+// ShapeBorder.lerp between _StadiumToRoundedRectangleBorder (an in-flight
+// StadiumBorder <-> RoundedRectangleBorder lerp) and a third
+// RoundedRectangleBorder snaps to the target radius at the end instead of
+// interpolating smoothly. Representing each intermediate shape as a stadium
+// weight plus a fixed BorderRadiusGeometry handles mid-flight retargeting
+// cleanly and absorbs spring overshoot by clamping corners at paint time.
+class _CornerMorphBorder extends OutlinedBorder {
+  const _CornerMorphBorder({super.side, required this.stadiumWeight, required this.fixedRadius});
+
+  final double stadiumWeight;
+  final BorderRadiusGeometry fixedRadius;
+
+  static _CornerMorphBorder? _from(OutlinedBorder border) {
+    return switch (border) {
+      _CornerMorphBorder() => border,
+      StadiumBorder() => _CornerMorphBorder(
+        side: border.side,
+        stadiumWeight: 1.0,
+        fixedRadius: BorderRadius.zero,
+      ),
+      RoundedRectangleBorder() => _CornerMorphBorder(
+        side: border.side,
+        stadiumWeight: 0.0,
+        fixedRadius: border.borderRadius,
+      ),
+      _ => null,
+    };
+  }
+
+  static OutlinedBorder lerpShapes(OutlinedBorder a, OutlinedBorder b, double t) {
+    final _CornerMorphBorder? morphA = _from(a);
+    final _CornerMorphBorder? morphB = _from(b);
+    if (morphA != null && morphB != null) {
+      return _CornerMorphBorder(
+        side: BorderSide.lerp(morphA.side, morphB.side, t.clamp(0.0, 1.0)),
+        stadiumWeight: ui.lerpDouble(morphA.stadiumWeight, morphB.stadiumWeight, t)!,
+        fixedRadius: BorderRadiusGeometry.lerp(morphA.fixedRadius, morphB.fixedRadius, t)!,
+      );
+    }
+    final double clampedT = t.clamp(0.0, 1.0);
+    return ShapeBorder.lerp(a, b, clampedT) as OutlinedBorder? ?? (clampedT < 0.5 ? a : b);
+  }
+
+  RoundedRectangleBorder _resolve(Rect rect, TextDirection? textDirection) {
+    final double maxRadius = rect.shortestSide / 2.0;
+    final double stadiumRadius = maxRadius * stadiumWeight;
+    final BorderRadius base = fixedRadius.resolve(textDirection);
+    Radius resolveCorner(Radius corner) {
+      return Radius.elliptical(
+        (corner.x + stadiumRadius).clamp(0.0, maxRadius),
+        (corner.y + stadiumRadius).clamp(0.0, maxRadius),
+      );
+    }
+
+    return RoundedRectangleBorder(
+      side: side,
+      borderRadius: BorderRadius.only(
+        topLeft: resolveCorner(base.topLeft),
+        topRight: resolveCorner(base.topRight),
+        bottomLeft: resolveCorner(base.bottomLeft),
+        bottomRight: resolveCorner(base.bottomRight),
+      ),
+    );
+  }
+
+  @override
+  ShapeBorder scale(double t) {
+    return _CornerMorphBorder(
+      side: side.scale(t),
+      stadiumWeight: stadiumWeight,
+      fixedRadius: fixedRadius * t,
+    );
+  }
+
+  @override
+  OutlinedBorder copyWith({BorderSide? side}) {
+    return _CornerMorphBorder(
+      side: side ?? this.side,
+      stadiumWeight: stadiumWeight,
+      fixedRadius: fixedRadius,
+    );
+  }
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) {
+    return _resolve(rect, textDirection).getInnerPath(rect, textDirection: textDirection);
+  }
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
+    return _resolve(rect, textDirection).getOuterPath(rect, textDirection: textDirection);
+  }
+
+  @override
+  void paintInterior(Canvas canvas, Rect rect, Paint paint, {TextDirection? textDirection}) {
+    _resolve(rect, textDirection).paintInterior(canvas, rect, paint, textDirection: textDirection);
+  }
+
+  @override
+  bool get preferPaintInterior => true;
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    _resolve(rect, textDirection).paint(canvas, rect, textDirection: textDirection);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other.runtimeType != runtimeType) {
+      return false;
+    }
+    return other is _CornerMorphBorder &&
+        other.side == side &&
+        other.stadiumWeight == stadiumWeight &&
+        other.fixedRadius == fixedRadius;
+  }
+
+  @override
+  int get hashCode => Object.hash(side, stadiumWeight, fixedRadius);
 }

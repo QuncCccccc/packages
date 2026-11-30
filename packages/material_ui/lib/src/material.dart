@@ -127,10 +127,10 @@ abstract class MaterialInkController {
 /// In general, the features of a [Material] should not change over time (e.g. a
 /// [Material] should not change its [color], [shadowColor] or [type]).
 /// Changes to [elevation], [shadowColor] and [surfaceTintColor] are animated
-/// for [animationDuration]. Changes to [shape] are animated if [type] is
-/// not [MaterialType.transparency] and [ShapeBorder.lerp] between the previous
-/// and next [shape] values is supported. Shape changes are also animated
-/// for [animationDuration].
+/// for [animationDuration]. Changes to [shape] are animated if [animateShape]
+/// is true, [type] is not [MaterialType.transparency], and [ShapeBorder.lerp]
+/// between the previous and next [shape] values is supported. Shape changes are
+/// also animated for [animationDuration].
 ///
 /// ## Shape
 ///
@@ -205,6 +205,7 @@ class Material extends StatefulWidget {
     this.animationDuration = kThemeChangeDuration,
     this.child,
     this.animateColor = false,
+    this.animateShape = true,
   }) : assert(elevation >= 0.0),
        assert(!(shape != null && borderRadius != null)),
        assert(!(identical(type, MaterialType.circle) && (borderRadius != null || shape != null)));
@@ -221,6 +222,17 @@ class Material extends StatefulWidget {
 
   /// Whether the color should be animated.
   final bool animateColor;
+
+  /// Whether changes to [shape] or [borderRadius] should be animated over
+  /// [animationDuration].
+  ///
+  /// Defaults to true. Set this to false when driving [shape] or [borderRadius]
+  /// with an external animation so that each frame's shape is applied
+  /// immediately without restarting this widget's implicit animation.
+  ///
+  /// Has no effect when [type] is [MaterialType.transparency], which does not
+  /// animate shape changes.
+  final bool animateShape;
 
   /// {@template material_ui.material.elevation}
   /// The z-coordinate at which to place this material relative to its parent.
@@ -336,8 +348,9 @@ class Material extends StatefulWidget {
   /// Defaults to [Clip.none].
   final Clip clipBehavior;
 
-  /// Defines the duration of animated changes for [shape], [elevation],
-  /// [shadowColor], [surfaceTintColor] and the elevation overlay if it is applied.
+  /// Defines the duration of animated changes for [shape] (when [animateShape]
+  /// is true), [elevation], [shadowColor], [surfaceTintColor] and the elevation
+  /// overlay if it is applied.
   ///
   /// The default value is [kThemeChangeDuration].
   final Duration animationDuration;
@@ -437,6 +450,7 @@ class Material extends StatefulWidget {
     properties.add(
       DiagnosticsProperty<BorderRadiusGeometry>('borderRadius', borderRadius, defaultValue: null),
     );
+    properties.add(DiagnosticsProperty<bool>('animateShape', animateShape, defaultValue: true));
   }
 
   /// The default radius of an ink splash in logical pixels.
@@ -544,6 +558,7 @@ class _MaterialState extends State<Material> with TickerProviderStateMixin {
       curve: Curves.fastOutSlowIn,
       duration: widget.animationDuration,
       shape: shape,
+      animateShape: widget.animateShape,
       borderOnForeground: widget.borderOnForeground,
       clipBehavior: widget.clipBehavior,
       elevation: widget.elevation,
@@ -799,7 +814,8 @@ class ShapeBorderTween extends Tween<ShapeBorder?> {
 
 /// The interior of non-transparent material.
 ///
-/// Animates [elevation], [shadowColor], and [shape].
+/// Animates [elevation], [shadowColor], [surfaceTintColor], and (when
+/// [animateShape] is true) [shape].
 class _MaterialInterior extends ImplicitlyAnimatedWidget {
   /// Creates a const instance of [_MaterialInterior].
   ///
@@ -807,6 +823,7 @@ class _MaterialInterior extends ImplicitlyAnimatedWidget {
   const _MaterialInterior({
     required this.child,
     required this.shape,
+    this.animateShape = true,
     this.borderOnForeground = true,
     this.clipBehavior = Clip.none,
     required this.elevation,
@@ -827,6 +844,9 @@ class _MaterialInterior extends ImplicitlyAnimatedWidget {
   /// This border will be painted, and in addition the outer path of the border
   /// determines the physical shape.
   final ShapeBorder shape;
+
+  /// Whether changes to [shape] should be animated.
+  final bool animateShape;
 
   /// Whether to paint the border in front of the child.
   ///
@@ -861,6 +881,7 @@ class _MaterialInterior extends ImplicitlyAnimatedWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder description) {
     super.debugFillProperties(description);
     description.add(DiagnosticsProperty<ShapeBorder>('shape', shape));
+    description.add(DiagnosticsProperty<bool>('animateShape', animateShape, defaultValue: true));
     description.add(DoubleProperty('elevation', elevation));
     description.add(ColorProperty('color', color));
     description.add(ColorProperty('shadowColor', shadowColor));
@@ -894,14 +915,14 @@ class _MaterialInteriorState extends AnimatedWidgetBaseState<_MaterialInterior> 
         : null;
     _border = visitor(
       _border,
-      widget.shape,
+      widget.animateShape ? widget.shape : null,
       (dynamic value) => ShapeBorderTween(begin: value as ShapeBorder),
     ) as ShapeBorderTween?;
   }
 
   @override
   Widget build(BuildContext context) {
-    final ShapeBorder shape = _border!.evaluate(animation)!;
+    final ShapeBorder shape = _border?.evaluate(animation) ?? widget.shape;
     final double elevation = _elevation!.evaluate(animation);
     final Color color = Theme.of(context).useMaterial3
         ? ElevationOverlay.applySurfaceTint(

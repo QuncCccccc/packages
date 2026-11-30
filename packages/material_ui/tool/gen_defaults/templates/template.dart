@@ -3,10 +3,13 @@
 // found in the LICENSE file.
 
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 
 import '../data/color_role.dart';
+import '../data/motion.dart';
+import '../data/motion_expressive.dart';
 import '../data/shape_struct.dart';
 import '../data/typescale_struct.dart';
 
@@ -194,6 +197,45 @@ abstract class TokenTemplate {
         return '${prefix}StadiumBorder()';
     }
     throw UnsupportedError('Unsupported shape family type: ${shape.family}');
+  }
+
+  /// Generates a [SpringDescription] expression for a spring token pair.
+  ///
+  /// Matches known Material spring tokens to their `Springs` constants, or
+  /// falls back to a `const SpringDescription(...)` with a mass of 1.0.
+  String spring(double dampingRatio, double stiffness) {
+    return switch ((dampingRatio, stiffness)) {
+      (TokenMotion.springDefaultSpatialDamping, TokenMotion.springDefaultSpatialStiffness) =>
+        'Springs.standardDefaultSpatial',
+      (TokenMotion.springFastSpatialDamping, TokenMotion.springFastSpatialStiffness) =>
+        'Springs.standardFastSpatial',
+      (TokenMotion.springSlowSpatialDamping, TokenMotion.springSlowSpatialStiffness) =>
+        'Springs.standardSlowSpatial',
+      (TokenMotion.springDefaultEffectsDamping, TokenMotion.springDefaultEffectsStiffness) =>
+        'Springs.standardDefaultEffects',
+      (TokenMotion.springFastEffectsDamping, TokenMotion.springFastEffectsStiffness) =>
+        'Springs.standardFastEffects',
+      (TokenMotion.springSlowEffectsDamping, TokenMotion.springSlowEffectsStiffness) =>
+        'Springs.standardSlowEffects',
+      (
+        TokenMotionExpressive.springDefaultSpatialDamping,
+        TokenMotionExpressive.springDefaultSpatialStiffness,
+      ) =>
+        'Springs.expressiveDefaultSpatial',
+      (
+        TokenMotionExpressive.springFastSpatialDamping,
+        TokenMotionExpressive.springFastSpatialStiffness,
+      ) =>
+        'Springs.expressiveFastSpatial',
+      (
+        TokenMotionExpressive.springSlowSpatialDamping,
+        TokenMotionExpressive.springSlowSpatialStiffness,
+      ) =>
+        'Springs.expressiveSlowSpatial',
+      _ =>
+        'const SpringDescription(mass: 1.0, stiffness: $stiffness, '
+            'damping: ${dampingRatio * 2.0 * math.sqrt(stiffness)})',
+    };
   }
 
   /// Generate a [TextTheme] text style name for the given component token.

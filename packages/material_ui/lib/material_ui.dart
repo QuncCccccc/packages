@@ -44,7 +44,7 @@ export 'src/button.dart';
 export 'src/button_bar.dart';
 export 'src/button_bar_theme.dart';
 export 'src/button_style.dart';
-export 'src/button_style_button.dart';
+export 'src/button_style_button.dart' hide ButtonShapeSpringStyle;
 export 'src/button_theme.dart';
 export 'src/calendar_date_picker.dart';
 export 'src/card.dart';

@@ -7,7 +7,7 @@
 //   packages/material_ui/tool/gen_defaults/bin/gen_defaults.dart.
 part of '../icon_button.dart';
 
-class _FilledIconButtonDefaultsM3E extends ButtonStyle {
+class _FilledIconButtonDefaultsM3E extends ButtonStyle implements ButtonShapeSpringStyle {
   _FilledIconButtonDefaultsM3E(
     this.context,
     this.toggleable,
@@ -281,6 +281,9 @@ class _FilledIconButtonDefaultsM3E extends ButtonStyle {
           },
         };
       });
+
+  @override
+  SpringDescription get shapeSpring => Springs.standardFastSpatial;
 
   @override
   WidgetStateProperty<BorderSide?>? get side => null;

@@ -642,6 +642,33 @@ switch (shapeVariant) {
 ''';
   }
 
+  String get _shapeSpring {
+    final String xSmall = spring(
+      TokenIconButtonXsmall.pressedContainerCornerSizeMotionSpringDamping,
+      TokenIconButtonXsmall.pressedContainerCornerSizeMotionSpringStiffness,
+    );
+    final String small = spring(
+      TokenIconButtonSmall.pressedContainerCornerSizeMotionSpringDamping,
+      TokenIconButtonSmall.pressedContainerCornerSizeMotionSpringStiffness,
+    );
+    final String medium = spring(
+      TokenIconButtonMedium.pressedContainerCornerSizeMotionSpringDamping,
+      TokenIconButtonMedium.pressedContainerCornerSizeMotionSpringStiffness,
+    );
+    final String large = spring(
+      TokenIconButtonLarge.pressedContainerCornerSizeMotionSpringDamping,
+      TokenIconButtonLarge.pressedContainerCornerSizeMotionSpringStiffness,
+    );
+    final String xLarge = spring(
+      TokenIconButtonXlarge.pressedContainerCornerSizeMotionSpringDamping,
+      TokenIconButtonXlarge.pressedContainerCornerSizeMotionSpringStiffness,
+    );
+    if (xSmall == small && small == medium && medium == large && large == xLarge) {
+      return small;
+    }
+    return _sizeSwitch(xSmall: xSmall, small: small, medium: medium, large: large, xLarge: xLarge);
+  }
+
   String get _sizeDependentProperties {
     return '''
   @override
@@ -671,12 +698,15 @@ switch (shapeVariant) {
       }
       return $_containerShapeSwitch;
     });
+
+  @override
+  SpringDescription get shapeSpring => $_shapeSpring;
 ''';
   }
 
   String _generateStandardDefaults(String className) {
     return '''
-class $className extends ButtonStyle {
+class $className extends ButtonStyle implements ButtonShapeSpringStyle {
   $className(
     this.context,
     this.toggleable,
@@ -775,7 +805,7 @@ $_sizeDependentProperties
 
   String _generateFilledDefaults(String className) {
     return '''
-class $className extends ButtonStyle {
+class $className extends ButtonStyle implements ButtonShapeSpringStyle {
   $className(
     this.context,
     this.toggleable,
@@ -899,7 +929,7 @@ $_sizeDependentProperties
 
   String _generateFilledTonalDefaults(String className) {
     return '''
-class $className extends ButtonStyle {
+class $className extends ButtonStyle implements ButtonShapeSpringStyle {
   $className(
     this.context,
     this.toggleable,
@@ -1023,7 +1053,7 @@ $_sizeDependentProperties
 
   String _generateOutlinedDefaults(String className) {
     return '''
-class $className extends ButtonStyle {
+class $className extends ButtonStyle implements ButtonShapeSpringStyle {
   $className(
     this.context,
     this.toggleable,

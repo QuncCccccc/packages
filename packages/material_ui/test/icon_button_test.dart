@@ -7,6 +7,7 @@
 @Tags(<String>['reduced-test-set'])
 library;
 
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -3872,6 +3873,430 @@ void main() {
         const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(4.0))),
       );
       statesController.dispose();
+    });
+  });
+
+  group('M3E IconButton press morph spring', () {
+    // Measures the top-left corner radius of a ShapeBorder by binary searching
+    // along the top-left diagonal of its outer path.
+    double cornerRadiusOf(ShapeBorder shape, {Size size = const Size(40.0, 40.0)}) {
+      final Path path = shape.getOuterPath(Offset.zero & size, textDirection: TextDirection.ltr);
+      var low = 0.0;
+      double high = size.shortestSide / 2.0;
+      for (var i = 0; i < 30; i++) {
+        final double mid = (low + high) / 2.0;
+        if (path.contains(Offset(mid, mid))) {
+          high = mid;
+        } else {
+          low = mid;
+        }
+      }
+      return high / (1.0 - math.sqrt1_2);
+    }
+
+    Material buttonMaterial(WidgetTester tester) {
+      return tester.widget<Material>(
+        find.descendant(of: find.byType(IconButton), matching: find.byType(Material)),
+      );
+    }
+
+    InkWell buttonInkWell(WidgetTester tester) {
+      return tester.widget<InkWell>(
+        find.descendant(of: find.byType(IconButton), matching: find.byType(InkWell)),
+      );
+    }
+
+    testWidgets('press morphs smoothly with spring and settles at pressed shape for all variants', (
+      WidgetTester tester,
+    ) async {
+      final builders = <IconButton Function(Key, WidgetStatesController)>[
+        (Key k, WidgetStatesController c) =>
+            IconButton(key: k, statesController: c, onPressed: () {}, icon: const Icon(Icons.add)),
+        (Key k, WidgetStatesController c) => IconButton.filled(
+          key: k,
+          statesController: c,
+          onPressed: () {},
+          icon: const Icon(Icons.add),
+        ),
+        (Key k, WidgetStatesController c) => IconButton.filledTonal(
+          key: k,
+          statesController: c,
+          onPressed: () {},
+          icon: const Icon(Icons.add),
+        ),
+        (Key k, WidgetStatesController c) => IconButton.outlined(
+          key: k,
+          statesController: c,
+          onPressed: () {},
+          icon: const Icon(Icons.add),
+        ),
+      ];
+
+      for (var i = 0; i < builders.length; i++) {
+        final statesController = WidgetStatesController();
+        addTearDown(statesController.dispose);
+        await tester.pumpWidget(
+          buildM3EApp(child: builders[i](ValueKey<int>(i), statesController)),
+        );
+
+        final Material initialMaterial = buttonMaterial(tester);
+        expect(initialMaterial.animateShape, isFalse);
+        expect(initialMaterial.animationDuration, kThemeChangeDuration);
+        expect(cornerRadiusOf(initialMaterial.shape!), closeTo(20.0, 0.05));
+
+        statesController.update(WidgetState.pressed, true);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        final double midRadius = cornerRadiusOf(buttonMaterial(tester).shape!);
+        expect(midRadius, greaterThan(8.0));
+        expect(midRadius, lessThan(20.0));
+
+        // Springs.standardFastSpatial settles well before 200ms (around 137ms
+        // within 1%).
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(cornerRadiusOf(buttonMaterial(tester).shape!), closeTo(8.0, 0.25));
+
+        await tester.pumpAndSettle();
+        final shape = buttonMaterial(tester).shape! as RoundedRectangleBorder;
+        expect(shape.borderRadius, const BorderRadius.all(Radius.circular(8.0)));
+      }
+    });
+
+    testWidgets('quick tap reverses continuously without jumping across release frame', (
+      WidgetTester tester,
+    ) async {
+      final statesController = WidgetStatesController();
+      addTearDown(statesController.dispose);
+      await tester.pumpWidget(
+        buildM3EApp(
+          child: IconButton.filled(
+            statesController: statesController,
+            onPressed: () {},
+            icon: const Icon(Icons.add),
+          ),
+        ),
+      );
+
+      // Start pressing and advance partway through the morph.
+      statesController.update(WidgetState.pressed, true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final double radiusBeforeRelease = cornerRadiusOf(buttonMaterial(tester).shape!);
+      expect(radiusBeforeRelease, greaterThan(8.5));
+      expect(radiusBeforeRelease, lessThan(19.5));
+
+      // Release mid-flight: position must be continuous on the release frame.
+      statesController.update(WidgetState.pressed, false);
+      await tester.pump();
+      final double radiusAtRelease = cornerRadiusOf(buttonMaterial(tester).shape!);
+      expect(radiusAtRelease, closeTo(radiusBeforeRelease, 0.05));
+
+      // Subsequent frames return smoothly to the resting StadiumBorder.
+      await tester.pump(const Duration(milliseconds: 50));
+      final double radiusRebounding = cornerRadiusOf(buttonMaterial(tester).shape!);
+      expect(radiusRebounding, greaterThan(radiusAtRelease));
+      expect(radiusRebounding, lessThan(20.0));
+
+      await tester.pumpAndSettle();
+      expect(buttonMaterial(tester).shape, const StadiumBorder());
+    });
+
+    testWidgets('toggle retargeting from pressed to selected morphs smoothly without snapping', (
+      WidgetTester tester,
+    ) async {
+      var selected = false;
+      late StateSetter setState;
+      await tester.pumpWidget(
+        buildM3EApp(
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return IconButton.filled(
+                isSelected: selected,
+                onPressed: () {
+                  setState(() {
+                    selected = !selected;
+                  });
+                },
+                icon: const Icon(Icons.favorite_border),
+                selectedIcon: const Icon(Icons.favorite),
+              );
+            },
+          ),
+        ),
+      );
+
+      expect(buttonMaterial(tester).shape, const StadiumBorder());
+
+      // Press down and advance halfway through Stadium (20) -> Pressed (8).
+      final TestGesture gesture = await tester.startGesture(
+        tester.getCenter(find.byType(IconButton)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final double radiusBeforeRelease = cornerRadiusOf(buttonMaterial(tester).shape!);
+      expect(radiusBeforeRelease, greaterThan(8.5));
+      expect(radiusBeforeRelease, lessThan(19.5));
+
+      // Release: button becomes selected, retargeting to radius 12.
+      await gesture.up();
+      await tester.pump();
+      expect(selected, isTrue);
+
+      final double radiusAtRelease = cornerRadiusOf(buttonMaterial(tester).shape!);
+      expect(radiusAtRelease, closeTo(radiusBeforeRelease, 0.05));
+
+      // Advance smoothly toward selected radius (12). With Flutter's default
+      // ShapeBorder.lerp, this would stay near 8.0 and snap to 12.0 at the end.
+      await tester.pump(const Duration(milliseconds: 100));
+      final double radiusApproachingSelected = cornerRadiusOf(buttonMaterial(tester).shape!);
+      expect(radiusApproachingSelected, closeTo(12.0, 0.5));
+
+      await tester.pumpAndSettle();
+      expect(
+        buttonMaterial(tester).shape,
+        const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12.0))),
+      );
+    });
+
+    testWidgets('InkWell.customBorder matches Material.shape on every frame', (
+      WidgetTester tester,
+    ) async {
+      final statesController = WidgetStatesController();
+      addTearDown(statesController.dispose);
+      await tester.pumpWidget(
+        buildM3EApp(
+          child: IconButton.filled(
+            statesController: statesController,
+            onPressed: () {},
+            icon: const Icon(Icons.add),
+          ),
+        ),
+      );
+
+      expect(buttonInkWell(tester).customBorder, buttonMaterial(tester).shape);
+
+      statesController.update(WidgetState.pressed, true);
+      await tester.pump();
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(buttonInkWell(tester).customBorder, buttonMaterial(tester).shape);
+      }
+
+      await tester.pumpAndSettle();
+      expect(buttonInkWell(tester).customBorder, buttonMaterial(tester).shape);
+    });
+
+    testWidgets('MediaQuery disableAnimations snaps shape immediately', (
+      WidgetTester tester,
+    ) async {
+      final statesController = WidgetStatesController();
+      addTearDown(statesController.dispose);
+
+      Widget buildApp({required bool disableAnimations}) {
+        return MediaQuery(
+          data: MediaQueryData(disableAnimations: disableAnimations),
+          child: buildM3EApp(
+            child: IconButton.filled(
+              statesController: statesController,
+              onPressed: () {},
+              icon: const Icon(Icons.add),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildApp(disableAnimations: true));
+      statesController.update(WidgetState.pressed, true);
+      await tester.pump();
+
+      expect(
+        buttonMaterial(tester).shape,
+        const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(8.0))),
+      );
+
+      // Toggling disableAnimations to true mid-flight snaps immediately.
+      statesController.update(WidgetState.pressed, false);
+      await tester.pumpWidget(buildApp(disableAnimations: false));
+      await tester.pumpAndSettle();
+      expect(buttonMaterial(tester).shape, const StadiumBorder());
+
+      statesController.update(WidgetState.pressed, true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(cornerRadiusOf(buttonMaterial(tester).shape!), greaterThan(8.5));
+
+      await tester.pumpWidget(buildApp(disableAnimations: true));
+      expect(
+        buttonMaterial(tester).shape,
+        const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(8.0))),
+      );
+    });
+
+    testWidgets('explicit widget animationDuration uses duration tween instead of spring', (
+      WidgetTester tester,
+    ) async {
+      final statesController = WidgetStatesController();
+      addTearDown(statesController.dispose);
+
+      // Duration.zero snaps immediately.
+      await tester.pumpWidget(
+        buildM3EApp(
+          child: IconButton.filled(
+            statesController: statesController,
+            style: const ButtonStyle(animationDuration: Duration.zero),
+            onPressed: () {},
+            icon: const Icon(Icons.add),
+          ),
+        ),
+      );
+      expect(buttonMaterial(tester).animateShape, isTrue);
+      expect(buttonMaterial(tester).animationDuration, Duration.zero);
+
+      statesController.update(WidgetState.pressed, true);
+      await tester.pump();
+      final RenderPhysicalShape physicalShape = tester.renderObject(
+        find.descendant(of: find.byType(IconButton), matching: find.byType(PhysicalShape)),
+      );
+      expect(
+        (physicalShape.clipper! as ShapeBorderClipper).shape,
+        const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(8.0))),
+      );
+
+      // Explicit non-zero duration animates over that duration instead of the
+      // faster default spring.
+      statesController.update(WidgetState.pressed, false);
+      await tester.pumpWidget(
+        buildM3EApp(
+          child: IconButton.filled(
+            statesController: statesController,
+            style: const ButtonStyle(animationDuration: Duration(milliseconds: 500)),
+            onPressed: () {},
+            icon: const Icon(Icons.add),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(buttonMaterial(tester).animateShape, isTrue);
+      expect(buttonMaterial(tester).animationDuration, const Duration(milliseconds: 500));
+
+      statesController.update(WidgetState.pressed, true);
+      await tester.pump();
+      // At 200ms, a 500ms curve is still well away from settled (unlike the
+      // ~137ms default spring).
+      await tester.pump(const Duration(milliseconds: 200));
+      final RenderPhysicalShape midPhysicalShape = tester.renderObject(
+        find.descendant(of: find.byType(IconButton), matching: find.byType(PhysicalShape)),
+      );
+      final double radiusAt200ms = cornerRadiusOf(
+        (midPhysicalShape.clipper! as ShapeBorderClipper).shape,
+      );
+      expect(radiusAt200ms, greaterThan(9.5));
+      expect(radiusAt200ms, lessThan(19.0));
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        (midPhysicalShape.clipper! as ShapeBorderClipper).shape,
+        const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(8.0))),
+      );
+    });
+
+    testWidgets('explicit theme animationDuration uses duration tween instead of spring', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        buildM3EApp(
+          theme: ThemeData(
+            iconButtonTheme: const IconButtonThemeData(
+              variant: StyleVariant.material3Expressive,
+              style: ButtonStyle(animationDuration: Duration(milliseconds: 500)),
+            ),
+          ),
+          child: IconButton.filled(onPressed: () {}, icon: const Icon(Icons.add)),
+        ),
+      );
+
+      expect(buttonMaterial(tester).animateShape, isTrue);
+      expect(buttonMaterial(tester).animationDuration, const Duration(milliseconds: 500));
+    });
+
+    testWidgets('M3 IconButton does not use shape spring', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: IconButton.filled(onPressed: () {}, icon: const Icon(Icons.add)),
+            ),
+          ),
+        ),
+      );
+
+      expect(buttonMaterial(tester).animateShape, isTrue);
+      expect(buttonMaterial(tester).animationDuration, kThemeChangeDuration);
+    });
+
+    testWidgets('outlined toggle morphs side and shape cleanly and zero-area does not crash', (
+      WidgetTester tester,
+    ) async {
+      var selected = false;
+      late StateSetter setState;
+      await tester.pumpWidget(
+        buildM3EApp(
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setter) {
+              setState = setter;
+              return IconButton.outlined(
+                isSelected: selected,
+                onPressed: () {
+                  setState(() {
+                    selected = !selected;
+                  });
+                },
+                icon: const Icon(Icons.add),
+              );
+            },
+          ),
+        ),
+      );
+
+      final TestGesture gesture = await tester.startGesture(
+        tester.getCenter(find.byType(IconButton)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+
+      expect(
+        buttonMaterial(tester).shape,
+        const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12.0))),
+      );
+
+      // Zero-area press does not crash.
+      final statesController = WidgetStatesController();
+      addTearDown(statesController.dispose);
+      await tester.pumpWidget(
+        buildM3EApp(
+          child: SizedBox.shrink(
+            child: IconButton.filled(
+              statesController: statesController,
+              onPressed: () {},
+              icon: const Icon(Icons.add),
+            ),
+          ),
+        ),
+      );
+      statesController.update(WidgetState.pressed, true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   });
 

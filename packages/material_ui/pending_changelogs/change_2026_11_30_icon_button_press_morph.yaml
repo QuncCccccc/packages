@@ -1,0 +1,4 @@
+changelog: |
+  - Adds `Material.animateShape` to allow disabling implicit shape animations while keeping other `Material` animations active.
+  - Animates Material 3 Expressive `IconButton` shape changes with `Springs.standardFastSpatial` by default unless `ButtonStyle.animationDuration` is explicitly specified.
+version: minor

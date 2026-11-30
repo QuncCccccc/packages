@@ -8,6 +8,7 @@
 /// @docImport 'elevated_button_theme.dart';
 /// @docImport 'filled_button.dart';
 /// @docImport 'filled_button_theme.dart';
+/// @docImport 'icon_button.dart';
 /// @docImport 'material.dart';
 /// @docImport 'no_splash.dart';
 /// @docImport 'outlined_button.dart';
@@ -407,6 +408,10 @@ class ButtonStyle with Diagnosticable {
   final MaterialTapTargetSize? tapTargetSize;
 
   /// Defines the duration of animated changes for [shape] and [elevation].
+  ///
+  /// Some buttons (such as Material 3 Expressive [IconButton]) animate [shape]
+  /// changes with a spring by default; specifying this value animates them over
+  /// this duration instead.
   ///
   /// Typically the component default value is [kThemeChangeDuration].
   final Duration? animationDuration;
